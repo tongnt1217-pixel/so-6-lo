@@ -38,6 +38,7 @@ button,input,select{font:inherit;color:inherit}
 .gate .box{width:100%;max-width:400px}
 .gate h1{font-family:"Inter Tight",sans-serif;font-weight:300;font-size:40px;line-height:1.05;margin:0 0 6px}
 .gate p{color:var(--mute);margin:0 0 18px}
+.gate .err{font-size:15px;min-height:22px;margin-top:12px}
 .gate .or{text-align:center;color:var(--mute);margin:22px 0 4px;font-size:14px}
 </style>
 <div class="gate" id="gAuth" hidden><form class="box" id="fAuth">
@@ -824,19 +825,24 @@ function subscribe(){if(chan)sb.removeChannel(chan);chan=sb.channel('items-'+HH)
 async function openBook(){$('#status').textContent='Đang tải sổ…';
   try{const{data}=chk(await sb.from('members').select('household_id').eq('user_id',S.me).order('created_at').limit(1));
     if(!data.length){gate('hh');return}HH=data[0].household_id;gate('');await loadMembers();await loadItems();subscribe()}
-  catch(e){$('#status').textContent='Không tải được dữ liệu: '+(e.message||e)+'. Anh kiểm tra mạng rồi tải lại trang.'}}
+  catch(e){const m=dbMsg(e);$('#status').textContent=m;aErr(m);hErr(m)}}
+function dbMsg(e){const m=(e&&(e.message||e.details))||String(e);
+  if(/does not exist|schema cache|relation/i.test(m))return 'Chưa có bảng dữ liệu trên Supabase. Anh mở SQL Editor, chạy lại đoạn lệnh ở Bước 2 (phải hiện “Success”), rồi tải lại trang. ('+m+')';
+  if(/row-level security|permission denied/i.test(m))return 'Supabase chặn quyền truy cập. Anh chạy lại đầy đủ đoạn lệnh ở Bước 2. ('+m+')';
+  if(/Failed to fetch|NetworkError|Load failed/i.test(m))return 'Không kết nối được Supabase. Anh kiểm tra mạng rồi thử lại.';
+  return 'Lỗi: '+m}
 async function onSession(session){if(!session){S.me=null;HH=null;S.items={};S.mode='loading';if(chan)sb.removeChannel(chan);chan=null;gate('auth');render();return}
-  if(S.me===session.user.id&&HH)return;S.me=session.user.id;S.email=session.user.email;await openBook()}
+  if(S.me===session.user.id&&HH)return;S.me=session.user.id;S.email=session.user.email;aErr('Đăng nhập thành công, đang mở sổ…');await openBook()}
 sb.auth.onAuthStateChange((ev,session)=>{setTimeout(()=>onSession(session),0)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&HH)loadItems().catch(()=>{})});
 const aErr=t=>$('#aerr').textContent=t;
-const authMsg=e=>{const m=(e&&e.message)||'';return /Invalid login/i.test(m)?'Sai email hoặc mật khẩu.':/already registered/i.test(m)?'Email này đã có tài khoản, anh bấm Đăng nhập.':/Email not confirmed/i.test(m)?'Email chưa được xác nhận. Anh mở hộp thư bấm link xác nhận.':/Password/i.test(m)?'Mật khẩu cần ít nhất 6 ký tự.':m||'Có lỗi, anh thử lại.'};
-$('#fAuth').addEventListener('submit',async e=>{e.preventDefault();aErr('Đang đăng nhập…');const{error}=await sb.auth.signInWithPassword({email:$('#ae').value.trim(),password:$('#ap').value});if(error)aErr(authMsg(error));else aErr('')});
-$('#aUp').addEventListener('click',async()=>{const em=$('#ae').value.trim(),pw=$('#ap').value;if(!em||pw.length<6)return aErr('Anh nhập email và mật khẩu (ít nhất 6 ký tự) rồi bấm lại.');aErr('Đang tạo tài khoản…');
-  const{data,error}=await sb.auth.signUp({email:em,password:pw});if(error)return aErr(authMsg(error));if(!data.session)aErr('Đã tạo tài khoản. Anh mở email bấm link xác nhận, rồi quay lại đăng nhập.');else aErr('')});
+const authMsg=e=>{const m=(e&&e.message)||'';return /Invalid login/i.test(m)?'Sai email hoặc mật khẩu.':/already registered/i.test(m)?'Email này đã có tài khoản, anh bấm Đăng nhập.':/Email not confirmed/i.test(m)?'Email chưa được xác nhận. Anh mở hộp thư bấm link xác nhận.':/Password/i.test(m)?'Mật khẩu cần ít nhất 6 ký tự.':/rate limit/i.test(m)?'Gửi email quá nhiều lần, anh chờ khoảng 1 giờ hoặc tắt Confirm email trong Supabase.':/signups not allowed|disabled/i.test(m)?'Supabase đang tắt đăng ký tài khoản mới. Anh bật lại trong Authentication → Sign In / Providers.':/fetch|network/i.test(m)?'Không kết nối được Supabase. Anh kiểm tra mạng rồi thử lại.':m||'Có lỗi, anh thử lại.'};
+$('#fAuth').addEventListener('submit',async e=>{e.preventDefault();aErr('Đang đăng nhập…');if(!window.supabase)return aErr('Chưa tải được thư viện kết nối. Anh tải lại trang.');let error;try{({error}=await sb.auth.signInWithPassword({email:$('#ae').value.trim(),password:$('#ap').value}))}catch(x){error=x}if(error)aErr(authMsg(error));else aErr('')});
+$('#aUp').addEventListener('click',async()=>{const em=$('#ae').value.trim(),pw=$('#ap').value;if(!$('#fAuth').reportValidity())return;if(!em||pw.length<6)return aErr('Anh nhập email và mật khẩu (ít nhất 6 ký tự) rồi bấm lại.');aErr('Đang tạo tài khoản…');
+  let data,error;try{({data,error}=await sb.auth.signUp({email:em,password:pw}))}catch(x){error=x}if(error)return aErr(authMsg(error));if(!data.session)aErr('Đã tạo tài khoản. Anh mở email bấm link xác nhận, rồi quay lại đăng nhập.');else aErr('')});
 const hErr=t=>$('#herr').textContent=t;
 $('#hNew').addEventListener('click',async()=>{const n=$('#hn').value.trim();if(!n)return hErr('Anh nhập tên hiển thị nhé.');hErr('Đang tạo sổ…');
-  try{const{data}=chk(await sb.from('households').insert({name:'Gia đình của '+n}).select('id').single());chk(await sb.from('members').insert({household_id:data.id,display_name:n}));hErr('');await openBook()}catch(e){hErr('Chưa tạo được: '+(e.message||e))}});
+  try{const{data}=chk(await sb.from('households').insert({name:'Gia đình của '+n}).select('id').single());chk(await sb.from('members').insert({household_id:data.id,display_name:n}));hErr('');await openBook()}catch(e){hErr(dbMsg(e))}});
 $('#hJoin').addEventListener('click',async()=>{const n=$('#hn').value.trim(),c=$('#hc').value.trim();if(!n)return hErr('Anh nhập tên hiển thị nhé.');if(!/^[0-9a-f-]{36}$/i.test(c))return hErr('Mã gia đình không đúng dạng, anh kiểm tra lại.');hErr('Đang tham gia…');
   try{chk(await sb.from('members').insert({household_id:c,display_name:n}));hErr('');await openBook()}catch(e){hErr(/foreign key|violates/i.test(e.message||'')?'Không tìm thấy sổ với mã này.':'Chưa tham gia được: '+(e.message||e))}});
 buildShelf();render();
